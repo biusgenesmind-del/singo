@@ -178,8 +178,10 @@ export function onChatRead(upd) {
 export function onChatTyping(data) {
   if (!chatState.id || data.conversationId !== chatState.id) return;
   const line = $('#typing-line'); if (!line) return;
-  if (data.stop) chatState.typers.delete(data.userId);
-  else { chatState.typers.set(data.userId, Date.now()); setTimeout(() => { if (chatState.typers.has(data.userId) && Date.now() - chatState.typers.get(data.userId) > 3500) { chatState.typers.delete(data.userId); renderTyping(); } }, 3600); }
+  const who = data.from ?? data.userId;
+  const stopped = data.stop === true || data.isTyping === false;
+  if (stopped) chatState.typers.delete(who);
+  else { chatState.typers.set(who, Date.now()); setTimeout(() => { if (chatState.typers.has(who) && Date.now() - chatState.typers.get(who) > 3500) { chatState.typers.delete(who); renderTyping(); } }, 3600); }
   renderTyping();
 }
 function renderTyping() {
@@ -394,7 +396,7 @@ function drawComposer() {
     </div>`;
   const inp = $('#msg-input');
   let typingSent = false, stopTimer = null;
-  const emitTyping = (stop) => { if (S.socket && chatState.id) S.socket.emit('typing', { conversationId: chatState.id, stop }); };
+  const emitTyping = (stop) => { if (S.socket && chatState.id && chatState.other) S.socket.emit('typing', { to: chatState.other.id, isTyping: !stop, conversationId: chatState.id }); };
   inp.addEventListener('input', () => {
     if (!typingSent) { typingSent = true; emitTyping(false); }
     clearTimeout(stopTimer);
@@ -410,7 +412,7 @@ async function sendText() {
   const inp = $('#msg-input'); if (!inp) return;
   const body = inp.value.trim(); if (!body) return;
   inp.value = '';
-  if (S.socket && chatState.id) S.socket.emit('typing', { conversationId: chatState.id, stop: true });
+  if (S.socket && chatState.id && chatState.other) S.socket.emit('typing', { to: chatState.other.id, isTyping: false, conversationId: chatState.id });
   await sendMessage({ kind: 'text', body });
 }
 
