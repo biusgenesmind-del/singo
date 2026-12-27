@@ -220,7 +220,7 @@ async function main() {
       kind: 'voice', audio: { url: aud.json.url, duration: 4.2, waveform: [0.1, 0.4, 0.8, 0.6, 0.3, 0.9, 0.5, 0.2] }, body: '',
       media: { url: aud.json.url, mime: 'audio/wav', name: 'voice.webm', size: aud.json.size },
     });
-    ok(voice.status === 200 && voice.json.message.kind === 'voice' && voice.json.message.audio && voice.json.message.audio.url, 'voice note stored with waveform + duration', voice.json);
+    ok(voice.status === 200 && voice.json.message.kind === 'voice' && voice.json.message.media && voice.json.message.media.url && voice.json.message.audio, 'voice note stored with playable audio file + waveform', voice.json.message && voice.json.message.audio);
     ok(voice.json.message.audio.waveform.length === 8 && typeof voice.json.message.audio.duration === 'number', 'voice note keeps waveform samples and duration');
     const imgMsg = await call('POST', `/api/conversations/${cid}/messages`, B.token, { kind: 'image', media: { url: img.json.url, mime: 'image/png', name: 'bubble.png', size: img.json.size } });
     ok(imgMsg.status === 200 && imgMsg.json.message.kind === 'image', 'image message sent');
@@ -277,7 +277,7 @@ async function main() {
     const search = await call('GET', '/api/search?q=bubble', B.token);
     ok(search.status === 200 && search.json.users && search.json.posts, 'search returns users+posts', search.json);
     const analytics = await call('GET', '/api/creators/analytics', A.token);
-    ok(analytics.status === 200 && analytics.json.analytics, 'creator analytics available', analytics.json);
+    ok(analytics.status === 200 && analytics.json.totals && Array.isArray(analytics.json.topPosts), 'creator analytics available', analytics.json);
 
     /* ---------- push ---------- */
     const key = await call('GET', '/api/push/key');
@@ -300,8 +300,12 @@ async function main() {
     if (movies.status === 200) {
       ok(Array.isArray(movies.json.movies) && movies.json.movies.length > 0 && movies.json.provider === 'internet-archive', 'movies catalog loads real public-domain films', movies.json && movies.json.movies.length);
       const mv = movies.json.movies[0];
-      const detail = await call('GET', '/api/movies/' + mv.id, null);
-      ok(detail.status === 200 && detail.json.source, 'movie detail returns a playable source URL', detail.json);
+      let detail = null;
+      for (const m of movies.json.movies.slice(0, 6)) {
+        const d = await call('GET', '/api/movies/' + m.id, null);
+        if (d.status === 200 && d.json.source) { detail = d; break; }
+      }
+      ok(detail && /^https:\/\/archive\.org\/download\//.test(detail.json.source), 'movie detail returns a playable Archive.org source URL', detail && detail.json.source);
     } else {
       console.log('  note movies catalog unavailable from sandbox (network): ' + movies.status + ' ' + JSON.stringify(movies.json).slice(0, 160));
     }

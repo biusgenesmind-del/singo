@@ -1272,7 +1272,6 @@ app.post('/api/ai/analyze', auth(), (req, res) => {
   const plan = analyzeContentSignals({ caption: b.caption, durationMs: b.durationMs, motion: b.motion, energy: b.energy, brightness: b.brightness, peaks: b.peaks, speechRatio: b.speechRatio, hasAudio: b.hasAudio });
   res.json({ plan });
 });
-app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint not found' }));
 
 /* ------------------------------ search & explore ------------------------------ */
 app.get('/api/search', auth(), (req, res) => {
@@ -1304,6 +1303,7 @@ app.get('/api/explore', auth(), (req, res) => {
 });
 
 /* ------------------------------ SPA fallback ------------------------------ */
+app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint not found' }));
 app.use((req, res, next) => {
   if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/socket.io')) return next();
   res.sendFile(path.join(cfg.ROOT, 'public', 'index.html'));
