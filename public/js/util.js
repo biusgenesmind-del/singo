@@ -137,8 +137,9 @@ export function fmtDur(sec) {
   return Math.floor(sec / 60) + ':' + String(Math.floor(sec % 60)).padStart(2, '0');
 }
 export function linkify(text) {
-  return esc(text).replace(/(^|\s)(#[\p{L}\p{N}_]+)/gu, '$1<span class="tag">$2</span>')
-    .replace(/(^|\s)(@[a-zA-Z0-9._]{3,24})/g, '$1<a class="mention" href="#/u/${'$2'}">$2</a>'.replace('#/u/@', '#/u/'));
+  return esc(text)
+    .replace(/(^|\s)(#[\p{L}\p{N}_]+)/gu, '$1<span class="tag">$2</span>')
+    .replace(/(^|\s)@([a-zA-Z0-9._]{3,24})/g, '$1<a class="mention" href="#/u/$2">@$2</a>');
 }
 export function debounce(fn, ms = 250) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
