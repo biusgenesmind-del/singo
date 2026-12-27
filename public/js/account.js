@@ -69,6 +69,7 @@ export function renderAuth(el, onSuccess) {
                 <span class="input-status"><input name="username" type="text" autocomplete="username" placeholder="yourname" required maxlength="24" pattern="[a-zA-Z0-9._]{3,24}"><small id="uname-status"></small></span>
               </label>
               <label class="field"><span>Email or phone (optional)</span><input name="email" type="text" autocomplete="email" placeholder="you@email.com" maxlength="120"></label>
+              <label class="check-row"><input name="ageOk" type="checkbox"><span>I confirm I am 13 years or older</span></label>
             ` : `
               <label class="field"><span>Username</span><input name="username" type="text" autocomplete="username" placeholder="yourname" required maxlength="24"></label>
             `}
@@ -123,8 +124,9 @@ export function renderAuth(el, onSuccess) {
       err.hidden = true;
       const fd = new FormData(form);
       const payload = { username: String(fd.get('username') || '').trim(), password: String(fd.get('password') || '') };
-      if (mode === 'register') { payload.fullName = String(fd.get('fullName') || '').trim(); payload.email = String(fd.get('email') || '').trim(); }
+      if (mode === 'register') { payload.fullName = String(fd.get('fullName') || '').trim(); payload.email = String(fd.get('email') || '').trim(); payload.ageOk = fd.get('ageOk') === 'on'; }
       if (mode === 'register' && payload.fullName.length < 2) return showErr('Please enter your full name.');
+      if (mode === 'register' && !payload.ageOk) return showErr('Please confirm you are 13 years or older.');
       if (!/^[a-zA-Z0-9._]{3,24}$/.test(payload.username)) return showErr('Username must be 3–24 characters (letters, numbers, dots, underscores).');
       if (payload.password.length < 6) return showErr('Password must be at least 6 characters.');
       submit.disabled = true; submit.textContent = mode === 'login' ? 'Logging in…' : 'Creating account…';
