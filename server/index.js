@@ -1142,6 +1142,136 @@ app.get('/api/movies/:id', async (req, res) => {
     res.status(502).json({ error: 'Movie unavailable: ' + e.message });
   }
 });
+/* ------------------------------ AI content analysis ------------------------------ */
+/*
+ * Real, deterministic analysis pipeline:
+ *  1) the client samples the uploaded video/audio (frame motion, brightness, colourfulness,
+ *     audio RMS energy, beat peaks, silences) and sends those signals plus caption/hashtags;
+ *  2) this endpoint classifies the content theme, scores confidence and builds an
+ *     animation timeline (emoji / sticker / text / visual fx) synced to the real signal peaks.
+ */
+const AI_THEMES = [
+  { key: 'comedy', label: 'Comedy & funny', words: ['funny', 'comedy', 'lol', 'lmao', 'joke', 'meme', 'prank', 'hilarious', 'haha', 'comedy', 'fails', 'comedy'], fx: ['😂', '🤣', '😆', '🤭', '😹'], texts: ['LOL', 'HAHA', '😆', 'Nailed it', 'OMG'], motion: 'bounce', accent: '#ffd23f' },
+  { key: 'romantic', label: 'Romantic & emotional', words: ['love', 'romantic', 'couple', 'date', 'crush', 'heart', 'wedding', 'kiss', 'valentine', 'pyaar', 'ishq'], fx: ['❤️', '💕', '💖', '🥰', '😘'], texts: ['💖', 'Forever', 'My person', '❤️'], motion: 'float', accent: '#ff5c8a' },
+  { key: 'action', label: 'Action & cinematic', words: ['action', 'fight', 'gym', 'workout', 'stunt', 'bike', 'car', 'speed', 'cinematic', 'battle', 'war', 'power', 'beast', 'charged'], fx: ['💥', '🔥', '⚡', '🚀', '💯'], texts: ['BOOM', '💥', 'Let’s go', 'UNREAL', '🔥🔥'], motion: 'shake', accent: '#ff7a3d' },
+  { key: 'gaming', label: 'Gaming & entertainment', words: ['game', 'gaming', 'gamer', 'fps', 'pubg', 'bgmi', 'fortnite', 'minecraft', 'stream', 'clutch', 'win', 'rank', 'level'], fx: ['🎮', '🕹️', '🏆', '👾', '⚔️'], texts: ['GG', 'Clutch!', 'Victory', 'Level up', '🎮'], motion: 'pop', accent: '#22d3ee' },
+  { key: 'music', label: 'Music & dance', words: ['song', 'music', 'dance', 'beat', 'sing', 'singer', 'dj', 'remix', 'rap', 'concert', 'cover'], fx: ['🎵', '🎶', '💃', '🕺', '✨'], texts: ['🎵', 'On beat', 'Vibe', '🎶'], motion: 'bounce', accent: '#a78bfa' },
+  { key: 'emotional', label: 'Emotional & inspiring', words: ['motivation', 'inspire', 'story', 'life', 'sad', 'tears', 'hope', 'dream', 'emotional', 'journey', 'faith', 'believe'], fx: ['🥺', '✨', '💫', '🙏', '💭'], texts: ['This is for you', 'Keep going', '💫', 'Real talk'], motion: 'float', accent: '#c65cff' },
+  { key: 'food', label: 'Food & cooking', words: ['food', 'recipe', 'cook', 'cooking', 'eat', 'foodie', 'snack', 'streetfood', 'kitchen', 'spicy', 'dessert'], fx: ['😋', '🤤', '🍕', '🍜', '🔥'], texts: ['Yummy', 'So good', '🤤', 'Recipe below'], motion: 'pop', accent: '#ffb35c' },
+  { key: 'travel', label: 'Travel & nature', words: ['travel', 'trip', 'beach', 'mountain', 'sunset', 'nature', 'explore', 'wander', 'adventure', 'vlog'], fx: ['🌅', '✈️', '🌍', '📍', '🌊'], texts: ['Wanderlust', 'Take me there', '📍'], motion: 'float', accent: '#34d399' },
+  { key: 'pets', label: 'Pets & animals', words: ['dog', 'cat', 'puppy', 'kitten', 'pet', 'animal', 'cute', 'cute', 'bird', 'cow', 'monkey'], fx: ['🐶', '🐱', '🐾', '🥹', '❤️'], texts: ['So cute', '🐾', 'Awww'], motion: 'bounce', accent: '#34d399' },
+  { key: 'sports', label: 'Sports & fitness', words: ['cricket', 'football', 'soccer', 'match', 'goal', 'fitness', 'fitness', 'run', 'training', 'win', 'sports', 'sixer'], fx: ['🏏', '⚽', '🏆', '💪', '🥇'], texts: ['What a shot!', '🔥', 'Champions'], motion: 'shake', accent: '#3b82f6' },
+  { key: 'fashion', label: 'Fashion & style', words: ['fashion', 'outfit', 'style', 'look', 'makeup', 'grwm', 'ootd', 'haul', 'beauty'], fx: ['👑', '💅', '✨', '🕶️', '💄'], texts: ['OOTD', 'Serving looks', '✨'], motion: 'pop', accent: '#ff5c8a' },
+];
+function clamp01(v) { return Math.max(0, Math.min(1, Number(v) || 0)); }
+function analyzeContentSignals(input) {
+  const caption = clean(input && input.caption, 2200).toLowerCase();
+  const durationMs = Math.max(1, Math.min(600000, Number(input && input.durationMs) || 5000));
+  const motion = Array.isArray(input && input.motion) ? input.motion.slice(0, 400) : [];
+  const energy = Array.isArray(input && input.energy) ? input.energy.slice(0, 400) : [];
+  const brightness = Array.isArray(input && input.brightness) ? input.brightness.slice(0, 400) : [];
+  const peaks = Array.isArray(input && input.peaks) ? input.peaks.slice(0, 60).map(Number).filter((n) => n >= 0 && n <= durationMs).sort((a, b) => a - b) : [];
+  const speech = clamp01(input && input.speechRatio);
+
+  // ---- text signal (keywords/hashtags in caption + detected speech cues sent by client)
+  const words = caption.replace(/[^\p{L}\p{N}\s#]/gu, ' ').split(/\s+/).filter(Boolean);
+  const scores = {};
+  const matched = [];
+  for (const theme of AI_THEMES) {
+    let s = 0;
+    for (const w of theme.words) {
+      if (caption.includes(w)) { s += w.length > 5 ? 2.2 : 1.4; matched.push(w); }
+    }
+    if (s > 0) scores[theme.key] = s;
+  }
+  // ---- signal signal: motion / audio / brightness features
+  const avg = (arr) => arr.length ? arr.reduce((a, b) => a + (Number(b) || 0), 0) / arr.length : 0;
+  const max = (arr) => arr.length ? Math.max(...arr.map((v) => Number(v) || 0)) : 0;
+  const variance = (arr) => { const m = avg(arr); return arr.length ? arr.reduce((a, b) => a + Math.pow((Number(b) || 0) - m, 2), 0) / arr.length : 0; };
+  const avgMotion = clamp01(avg(motion)), maxMotion = clamp01(max(motion)), motionVar = clamp01(variance(motion) * 8);
+  const avgEnergy = clamp01(avg(energy)), maxEnergy = clamp01(max(energy)), energyVar = clamp01(variance(energy) * 8);
+  const avgBright = clamp01(avg(brightness));
+  const hasAudio = input && input.hasAudio !== false && (avgEnergy > 0.01 || speech > 0.05);
+  const cut = (k, v) => { scores[k] = (scores[k] || 0) + v; };
+  if (hasAudio && energyVar > 0.5 && maxEnergy > 0.8) cut('comedy', 1.2);
+  if (avgMotion > 0.35 && hasAudio && avgEnergy > 0.3) cut('action', 1.6); else if (avgMotion > 0.3) cut('gaming', 0.9);
+  if (avgMotion < 0.12 && speech > 0.35) cut('emotional', 1.0);
+  if (!hasAudio && avgMotion < 0.08 && avgBright > 0.4) cut('romantic', 0.6);
+  if (speech > 0.5 && energyVar > 0.35) cut('comedy', 0.5);
+  if (hasAudio && energyVar < 0.2 && avgEnergy > 0.25) cut('music', 1.0);
+  if (avgBright > 0.62 && avgMotion < 0.2) cut('fashion', 0.6);
+  if (energy.length && peaks.length >= Math.max(3, Math.floor(durationMs / 4000)) && hasAudio) cut('music', 0.8);
+
+  let ranked = Object.entries(scores).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const total = ranked.reduce((a, [, v]) => a + v, 0);
+  let category = 'general', confidence = 0;
+  if (ranked.length) {
+    category = ranked[0][0];
+    const second = ranked[1] ? ranked[1][1] : ranked[0][1] * 0.35;
+    confidence = clamp01((ranked[0][1] / Math.max(1, total)) * 0.75 + clamp01((ranked[0][1] - second) / (ranked[0][1] + 1)) * 0.25);
+  } else {
+    // no textual cue -> purely signal driven fallback
+    if (avgMotion > 0.32) category = 'action';
+    else if (avgMotion > 0.16) category = 'comedy';
+    else if (hasAudio && avgEnergy > 0.22) category = 'music';
+    else if (speech > 0.2) category = 'emotional';
+    confidence = 0.42;
+  }
+  const theme = AI_THEMES.find((t) => t.key === category) || { key: 'general', label: 'General', fx: ['✨', '🌟', '👏', '💫', '⭐'], texts: ['✨', 'Nice!', '🔥', 'Vibe'], motion: 'pop', accent: '#7c5cff' };
+
+  // ---- choose moments: audio peaks, motion spikes, evenly spaced beats
+  const step = Math.max(600, Math.min(2500, durationMs / 8));
+  const scoreAt = (t) => {
+    const near = (arr) => { let bestV = 0; for (const p of arr) { const pt = p.t !== undefined ? p.t : p; const v = p.v !== undefined ? p.v : 1; const d = Math.abs(pt - t); if (d <= step * 0.9) bestV = Math.max(bestV, Number(v) * (1 - d / (step * 1.4))); } return bestV; };
+    return clamp01(near(motion.map((v, i) => ({ t: (i / Math.max(1, motion.length - 1)) * durationMs, v }))) * 0.55 +
+      near(energy.map((v, i) => ({ t: (i / Math.max(1, energy.length - 1)) * durationMs, v }))) * 0.45);
+  };
+  const candidates = new Set();
+  for (const p of peaks.slice(0, 12)) candidates.add(Math.round(p));
+  const motionSamples = motion.map((v, i) => ({ t: (i / Math.max(1, motion.length - 1)) * durationMs, v: Number(v) || 0 })).sort((a, b) => b.v - a.v).slice(0, 6);
+  for (const m of motionSamples) if (m.v > avgMotion * 1.15) candidates.add(Math.round(m.t));
+  for (let t = Math.max(350, durationMs * 0.08); t < durationMs - 400; t += step) candidates.add(Math.round(t));
+  const moments = [...candidates].filter((t) => t >= 250 && t <= durationMs - 250).sort((a, b) => a - b);
+  const chosen = [];
+  for (const t of moments) {
+    if (chosen.length && t - chosen[chosen.length - 1] < step * 0.62) continue;
+    if (chosen.length >= 24) break;
+    chosen.push(t);
+  }
+  if (!chosen.length) chosen.push(Math.round(durationMs * 0.35));
+  const timeline = chosen.map((t, i) => {
+    const strength = clamp01(0.45 + scoreAt(t) * 0.55);
+    const kindRoll = (i + Math.round(strength * 10)) % 4;
+    const emoji = theme.fx[(i * 3 + Math.round(strength * 10)) % theme.fx.length];
+    const textFx = theme.texts.length ? theme.texts[(i + 1) % theme.texts.length] : emoji;
+    const type = kindRoll === 3 ? 'sticker' : kindRoll === 2 ? 'text' : 'emoji';
+    return {
+      id: 'fx' + i, t, dur: Math.round(Math.min(1900, Math.max(900, step * 1.15))),
+      type, value: type === 'text' ? textFx : type === 'sticker' ? theme.fx[(i + 2) % theme.fx.length] + emoji : emoji,
+      motion: type === 'text' ? 'slide' : theme.motion, intensity: Number(strength.toFixed(2)),
+      x: Number((0.22 + ((i * 37) % 56) / 100).toFixed(2)), y: Number((0.2 + ((i * 53) % 44) / 100).toFixed(2)),
+      accent: theme.accent, enabled: true,
+    };
+  });
+  const labels = [];
+  if (matched.length) labels.push('caption: ' + [...new Set(matched)].slice(0, 4).join(', '));
+  if (hasAudio) labels.push(`audio ${Math.round(avgEnergy * 100)}% energy, ${peaks.length} peaks`);
+  if (motion.length) labels.push(`motion ${Math.round(avgMotion * 100)}%`);
+  if (brightness.length) labels.push(`brightness ${Math.round(avgBright * 100)}%`);
+  if (speech > 0) labels.push(`speech ${Math.round(speech * 100)}%`);
+  return {
+    version: 2, engine: 'singo-signal-rules-v2',
+    category: theme.key, label: theme.label, confidence: Number(confidence.toFixed(2)),
+    accent: theme.accent, themeMotion: theme.motion, durationMs, timeline,
+    signals: { avgMotion, maxMotion, motionVar, avgEnergy, maxEnergy, energyVar, avgBright, hasAudio, speechRatio: speech, peakCount: peaks.length, captionWords: words.length },
+    labels, analyzedAt: now(), source: 'client-signal-extraction',
+  };
+}
+app.post('/api/ai/analyze', auth(), (req, res) => {
+  const b = req.body || {};
+  const plan = analyzeContentSignals({ caption: b.caption, durationMs: b.durationMs, motion: b.motion, energy: b.energy, brightness: b.brightness, peaks: b.peaks, speechRatio: b.speechRatio, hasAudio: b.hasAudio });
+  res.json({ plan });
+});
 app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint not found' }));
 
 /* ------------------------------ search & explore ------------------------------ */
