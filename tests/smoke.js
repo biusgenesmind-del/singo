@@ -13,14 +13,14 @@ function ok(cond, msg, extra) {
   else { failures.push(msg); console.log('  FAIL ' + msg + (extra !== undefined ? ' -> ' + JSON.stringify(extra).slice(0, 300) : '')); }
 }
 function freePort() {
-  return new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
+  return new Promise((resolve) => { const s = net.createServer(); s.listen(0, () => { const p = s.address().port; s.close(() => resolve(p)); }); });
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   const port = await freePort();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'singo-test-'));
-  const base = `http://127.0.0.1:${port}`;
+  const base = `http://localhost:${port}`;
   const child = spawn(process.execPath, ['server/index.js'], {
     cwd: ROOT, env: { ...process.env, PORT: String(port), DATA_DIR: dataDir },
     stdio: ['ignore', 'pipe', 'pipe'],
