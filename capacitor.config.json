@@ -1,0 +1,21 @@
+{
+  "appId": "com.singo.app",
+  "appName": "SINGO",
+  "webDir": "public",
+  "server": {
+    "url": "https://REPLACE-WITH-YOUR-SINGO-HOSTING-URL",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#04050c"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "backgroundColor": "#04050c",
+      "showSpinner": false,
+      "launchAutoHide": true
+    }
+  }
+}
