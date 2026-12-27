@@ -48,11 +48,26 @@ jobs:
 
       - name: Install web deps and Capacitor
         run: |
+          set -o pipefail
           npm ci
-          npm i --no-save @capacitor/cli@9 @capacitor/core@9 @capacitor/android@9
+          npm i --no-save @capacitor/cli@9 @capacitor/core@9 @capacitor/android@9 > /tmp/cap-install.log 2>&1 || {
+            echo "::error title=Capacitor install failed::$(tail -c 1200 /tmp/cap-install.log | tr '\n' ' ' | sed 's/%/%25/g;s/\r//g')"
+            cat /tmp/cap-install.log
+            exit 1
+          }
+          tail -5 /tmp/cap-install.log
 
       - name: Add Android platform
-        run: npx cap add android
+        run: |
+          set -o pipefail
+          npx cap --version || true
+          ls node_modules/@capacitor || true
+          if ! npx cap add android > /tmp/cap-add.log 2>&1; then
+            echo "::error title=cap add android failed::$(tail -c 1600 /tmp/cap-add.log | tr '\n' ' ' | sed 's/%/%25/g;s/\r//g')"
+            cat /tmp/cap-add.log
+            exit 1
+          fi
+          tail -20 /tmp/cap-add.log
 
       - name: Brand launcher icons
         run: |
