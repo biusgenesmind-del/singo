@@ -52,11 +52,11 @@ async function main() {
     const u2 = 'leo' + Math.floor(Math.random() * 9000 + 1000);
     const bad = await call('POST', '/api/auth/register', null, { fullName: 'A', username: 'x', password: '123' });
     ok(bad.status === 400, 'register rejects weak input', bad);
-    const r1 = await call('POST', '/api/auth/register', null, { fullName: 'Ava Stone', username: u1, password: 'Singo#1234', email: 'ava@example.com' });
+    const r1 = await call('POST', '/api/auth/register', null, { fullName: 'Ava Stone', username: u1, password: 'Singo#1234', email: 'ava@example.com', ageOk: true });
     ok(r1.status === 200 && r1.json.token && r1.json.user.username === u1, 'register creates account A', r1.json);
-    const dup = await call('POST', '/api/auth/register', null, { fullName: 'Dup', username: u1, password: 'Singo#1234' });
+    const dup = await call('POST', '/api/auth/register', null, { fullName: 'Dup', username: u1, password: 'Singo#1234', ageOk: true });
     ok(dup.status === 409 || dup.status === 400, 'duplicate username rejected', dup);
-    const r2 = await call('POST', '/api/auth/register', null, { fullName: 'Leo Ray', username: u2, password: 'Singo#1234' });
+    const r2 = await call('POST', '/api/auth/register', null, { fullName: 'Leo Ray', username: u2, password: 'Singo#1234', ageOk: true });
     ok(r2.status === 200, 'register creates account B');
     const A = { token: r1.json.token, id: r1.json.user.id, user: r1.json.user };
     const B = { token: r2.json.token, id: r2.json.user.id, user: r2.json.user };
@@ -183,7 +183,7 @@ async function main() {
     ok(followers.status === 200 && followers.json.user.following === true, 'profile shows follow state');
 
     const priv = 'priv' + Math.floor(Math.random() * 9000 + 1000);
-    const r3 = await call('POST', '/api/auth/register', null, { fullName: 'Priv User', username: priv, password: 'Singo#1234' });
+    const r3 = await call('POST', '/api/auth/register', null, { fullName: 'Priv User', username: priv, password: 'Singo#1234', ageOk: true });
     const C = { token: r3.json.token, id: r3.json.user.id };
     await call('PATCH', '/api/me', C.token, { isPrivate: true });
     const pReq = await call('POST', '/api/follow-requests', null, {});
