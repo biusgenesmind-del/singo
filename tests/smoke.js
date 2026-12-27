@@ -32,13 +32,13 @@ async function main() {
   process.on('exit', stop);
 
   try {
-    let up = false;
+    let booted = false;
     for (let i = 0; i < 60; i++) {
-      try { const r = await fetch(base + '/api/health'); if (r.ok) { up = true; break; } } catch {}
+      try { const r = await fetch(base + '/api/health'); if (r.ok) { booted = true; break; } } catch {}
       await sleep(250);
     }
-    ok(up, 'server boots and answers /api/health', log.slice(-500));
-    if (!up) return;
+    ok(booted, 'server boots and answers /api/health', log.slice(-500));
+    if (!booted) return;
 
     const H = (token) => ({ 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) });
     const call = async (method, url, token, body) => {
@@ -71,18 +71,18 @@ async function main() {
 
     /* ---------- upload ---------- */
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-    const up = async (name, buf, type) => {
+    const upload = async (name, buf, type) => {
       const fd = new FormData();
       fd.append('file', new Blob([buf], { type }), name);
       const r = await fetch(base + '/api/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + A.token }, body: fd });
       return { status: r.status, json: await r.json().catch(() => null) };
     };
-    const img = await up('bubble.png', png, 'image/png');
+    const img = await upload('bubble.png', png, 'image/png');
     ok(img.status === 200 && img.json.url.startsWith('/uploads/'), 'image upload stores file and returns URL', img);
     const fetched = await fetch(base + img.json.url);
     ok(fetched.ok && fetched.headers.get('content-type')?.startsWith('image/png'), 'uploaded media is served back');
     const wavHeader = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt ')]);
-    const aud = await up('note.wav', Buffer.concat([wavHeader, Buffer.alloc(200)]), 'audio/wav');
+    const aud = await upload('note.wav', Buffer.concat([wavHeader, Buffer.alloc(200)]), 'audio/wav');
     ok(aud.status === 200 && aud.json.mime.startsWith('audio/'), 'audio upload accepted');
 
     /* ---------- posts ---------- */
