@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+  <meta name="theme-color" content="#04050c">
+  <meta name="description" content="SINGO — real-time social media, reels, voice chat, gifts and AI-powered video effects.">
+  <title>SINGO — Social, Reels & Chats</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div id="boot" class="boot-screen" aria-hidden="true">
+    <div class="boot-orb"></div>
+    <div class="boot-logo">SINGO</div>
+    <div class="boot-bar"><i></i></div>
+  </div>
+  <div id="app"></div>
+  <noscript><p style="padding:24px;color:#fff">SINGO needs JavaScript enabled.</p></noscript>
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
