@@ -49,10 +49,27 @@ All optional — sensible defaults are built in for the supplied credentials.
 On AppJet hosting, add these under **Settings → Environment variables** if you want to rotate the
 Spotify credentials or set a fixed `AUTH_SECRET`; the deployed app receives saved values automatically.
 
-## Native Android / iOS shell (source-only)
+## Get the Android APK
 
-The repo ships `capacitor.config.json`. Native compilation (APK/IPA) is not performed in this
-environment — it must be built on a machine with the Android SDK / Xcode:
+The Android build is automated on GitHub Actions — no Android SDK needed on your computer:
+
+1. Push any commit to the `appjet` branch, or open the repo's **Actions** tab → *Build SINGO Android APK* → **Run workflow**.
+2. When the run is green, download **`app-debug.apk`** from the run's **Artifacts** section, or from the rolling **Releases → "SINGO Android APK (debug)"** page.
+3. Copy the APK to your Android phone, allow "install from unknown sources" and install it. The shell opens the live hosting URL from `capacitor.config.json` (`server.url`), so app updates ship instantly without reinstalling.
+
+The workflow (`.github/workflows/android-apk.yml`) installs Capacitor 9 and the Android SDK on the
+runner, replaces the launcher icons with the SINGO icon set from `public/icons/`, syncs and runs
+`./gradlew assembleDebug`. It produces a **debug** APK for direct install/testing; publishing to the
+Play Store additionally requires a signed release keystore.
+
+If the hosted URL ever changes, update `server.url` in `capacitor.config.json` and let the workflow
+rebuild. With no GitHub at all: open the hosted URL on the phone and use **Add to Home screen**
+(full PWA with standalone icon and offline shell), or paste the URL into pwabuilder.com to download
+a signed APK/AAB.
+
+## Native Android / iOS shell (manual build, source-only)
+
+Native compilation is not performed by AppJet — build the shell on a machine with the Android SDK / Xcode:
 
 ```bash
 npm i -D @capacitor/cli @capacitor/core @capacitor/android
