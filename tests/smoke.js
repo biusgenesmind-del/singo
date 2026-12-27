@@ -98,11 +98,11 @@ async function main() {
     const save = await call('POST', `/api/posts/${postId}/save`, B.token, {});
     ok(save.status === 200 && save.json.saved === true, 'save toggles on');
     const share = await call('POST', `/api/posts/${postId}/share`, B.token, {});
-    ok(share.status === 200 && share.json.shareCount >= 1, 'share counter increments', share.json);
+    ok(share.status === 200 && share.json.ok === true, 'share recorded (feeds recommender)', share.json);
     const view = await call('POST', `/api/posts/${postId}/view`, B.token, { watchedMs: 4200, completion: 1, skip: false });
     ok(view.status === 200 && view.json.viewCount >= 1, 'view event recorded (feeds recommender)', view.json);
     const cm = await call('POST', `/api/posts/${postId}/comments`, B.token, { text: 'Love this bubble UI' });
-    ok(cm.status === 200 && cm.json.comment && cm.json.comment.text, 'comment posted', cm.json);
+    ok(cm.status === 200 && cm.json.ok === true && cm.json.id > 0, 'comment posted', cm.json);
     const comments = await call('GET', `/api/posts/${postId}/comments`, A.token);
     ok(comments.status === 200 && comments.json.comments.length === 1, 'comment listed', comments.json);
     const notOwner = await call('DELETE', `/api/posts/${postId}`, B.token);
@@ -150,12 +150,13 @@ async function main() {
     });
     ok(reel.status === 200 && reel.json.post.aiEnabled === true && reel.json.post.music && reel.json.post.music.title === music.title, 'reel publishes with AI plan + music', reel.json);
     const reelId = reel.json.post.id;
-    const disable = await call('PATCH', `/api/posts/${reelId}/ai`, A.token, { disabled: true });
-    ok(disable.status === 200, 'owner can toggle AI effects', disable.json);
+    const disable = await call('PATCH', `/api/posts/${reelId}/ai`, A.token, { ai: { ...plan, timeline: plan.timeline.map((c) => ({ ...c, enabled: false })), disabled: true } });
+    ok(disable.status === 200 && disable.json.post.aiEnabled === false, 'owner can disable AI effects', disable.json.post && disable.json.post.aiEnabled);
     const reelAfter = await call('GET', `/api/posts/${reelId}`, A.token);
-    ok(reelAfter.json.post.aiEnabled === false, 'AI effects disabled flag persisted', reelAfter.json.post.aiEnabled);
-    await call('PATCH', `/api/posts/${reelId}/ai`, A.token, { disabled: false });
-    const foreignAi = await call('PATCH', `/api/posts/${reelId}/ai`, B.token, { disabled: true });
+    ok(reelAfter.json.post.aiEnabled === false, 'AI disabled flag persisted on the reel', reelAfter.json.post.aiEnabled);
+    const reenable = await call('PATCH', `/api/posts/${reelId}/ai`, A.token, { ai: { ...plan, disabled: false } });
+    ok(reenable.status === 200 && reenable.json.post.aiEnabled === true, 'owner can re-enable AI effects', reenable.json.post && reenable.json.post.aiEnabled);
+    const foreignAi = await call('PATCH', `/api/posts/${reelId}/ai`, B.token, { ai: { ...plan, disabled: true } });
     ok(foreignAi.status === 403, 'AI toggle blocked for non-owner');
 
     /* ---------- feed / recommendations ---------- */
@@ -172,47 +173,47 @@ async function main() {
     const story = await call('POST', '/api/stories', A.token, { type: 'image', media, text: 'Story time', music: { title: 'Singo Loop', url: aud.json.url } });
     ok(story.status === 200 && story.json.story, 'story created', story.json);
     const stories = await call('GET', '/api/stories', B.token);
-    ok(stories.status === 200 && Array.isArray(stories.json.groups) && stories.json.groups.some((g) => g.userId === A.id), 'story feed shows followee group', stories.json);
-    const storyLike = await call('POST', `/api/stories/${story.json.story.id}/like`, B.token, {});
-    ok(storyLike.status === 200, 'story like recorded', storyLike.json);
+    ok(stories.status === 200 && Array.isArray(stories.json.groups) && stories.json.groups.some((g) => g.user && g.user.id === A.id), 'story feed shows story group with owned story', stories.json);
+    const storyLike = await call('POST', `/api/stories/${story.json.story.id}/react`, B.token, { emoji: '😂' });
+    ok(storyLike.status === 200 && storyLike.json.emoji === '😂', 'story reaction recorded', storyLike.json);
 
     /* ---------- follow + privacy ---------- */
     const f1 = await call('POST', `/api/users/${A.id}/follow`, B.token, {});
     ok(f1.status === 200 && (f1.json.status === 'accepted' || f1.json.following === true), 'public account follow is immediate', f1.json);
     const followers = await call('GET', `/api/users/${u1}`, B.token);
-    ok(followers.status === 200 && followers.json.user.following === true, 'profile shows follow state');
+    ok(followers.status === 200 && followers.json.followStatus === 'accepted', 'profile shows follow state', followers.json.followStatus);
 
     const priv = 'priv' + Math.floor(Math.random() * 9000 + 1000);
     const r3 = await call('POST', '/api/auth/register', null, { fullName: 'Priv User', username: priv, password: 'Singo#1234', ageOk: true });
     const C = { token: r3.json.token, id: r3.json.user.id };
     await call('PATCH', '/api/me', C.token, { isPrivate: true });
-    const pReq = await call('POST', '/api/follow-requests', null, {});
-    ok(pReq.status >= 400, 'unauthenticated follow request rejected');
+    const pReq = await call('POST', `/api/users/${A.id}/follow`, null, {});
+    ok(pReq.status === 401, 'unauthenticated follow rejected', pReq);
     const reqFollow = await call('POST', `/api/users/${C.id}/follow`, B.token, {});
-    ok(reqFollow.status === 200 && reqFollow.json.status === 'requested', 'private account follow becomes request', reqFollow.json);
+    ok(reqFollow.status === 200 && reqFollow.json.status === 'pending', 'private account follow becomes request', reqFollow.json);
     const reqs = await call('GET', '/api/follow-requests', C.token);
     ok(reqs.status === 200 && Array.isArray(reqs.json.requests), 'follow requests list returned', reqs.json);
     const reqItems = reqs.json.requests || [];
     if (reqItems.length) {
+      ok(reqItems.some((r) => r.id === B.id), 'pending request lists requester', reqItems.map((r) => r.id));
       const accept = await call('POST', `/api/follow-requests/${B.id}/accept`, C.token, {});
-      ok(accept.status === 200, 'follow request accepted', accept.json);
+      ok(accept.status === 200 && accept.json.ok === true, 'follow request accepted', accept.json);
       const nowFollow = await call('GET', `/api/users/${priv}`, B.token);
-      ok(nowFollow.json.user.following === true, 'accepted request grants follow');
+      ok(nowFollow.json.followStatus === 'accepted', 'accepted request grants follow', nowFollow.json.followStatus);
     } else {
-      console.log('  note follow request payload shape: ' + JSON.stringify(reqs.json).slice(0, 200));
+      ok(false, 'expected a pending follow request for private account', reqs.json);
     }
     const blocked = await call('POST', `/api/users/${B.id}/block`, A.token, {});
-    ok(blocked.status === 200, 'block user works', blocked.json);
-    await call('POST', `/api/users/${B.id}/block`, A.token, { blocked: false }).catch(() => {});
-    await call('DELETE', `/api/users/${B.id}/block`, A.token).catch(() => {});
-    // unblock by toggling again if API is a toggle
-    const unblockTry = await call('POST', `/api/users/${B.id}/block`, A.token, {});
-    if (unblockTry.json && unblockTry.json.blocked === true) await call('POST', `/api/users/${B.id}/block`, A.token, {});
+    ok(blocked.status === 200 && blocked.json.blocked === true, 'block user works', blocked.json);
+    const hidden = await call('GET', `/api/users/${u2}`, A.token);
+    ok(hidden.status === 404, 'blocked user hidden from blocker', hidden);
+    const unblocked = await call('POST', `/api/users/${B.id}/block`, A.token, {});
+    ok(unblocked.status === 200 && unblocked.json.blocked === false, 'unblock restores visibility', unblocked.json);
 
     /* ---------- messaging ---------- */
     const conv = await call('POST', '/api/conversations', A.token, { userId: B.id });
-    ok(conv.status === 200 && conv.json.conversation && conv.json.conversation.id, 'conversation created', conv.json);
-    const cid = conv.json.conversation.id;
+    ok(conv.status === 200 && conv.json.id > 0 && conv.json.other && conv.json.other.id === B.id, 'conversation created with participant hydrated', conv.json);
+    const cid = conv.json.id;
     const textMsg = await call('POST', `/api/conversations/${cid}/messages`, A.token, { kind: 'text', body: 'Hey Leo 👋' });
     ok(textMsg.status === 200 && textMsg.json.message && textMsg.json.message.kind === 'text', 'text message sent', textMsg.json);
     const voice = await call('POST', `/api/conversations/${cid}/messages`, A.token, {
@@ -223,8 +224,8 @@ async function main() {
     ok(voice.json.message.audio.waveform.length === 8 && typeof voice.json.message.audio.duration === 'number', 'voice note keeps waveform samples and duration');
     const imgMsg = await call('POST', `/api/conversations/${cid}/messages`, B.token, { kind: 'image', media: { url: img.json.url, mime: 'image/png', name: 'bubble.png', size: img.json.size } });
     ok(imgMsg.status === 200 && imgMsg.json.message.kind === 'image', 'image message sent');
-    const shared = await call('POST', `/api/conversations/${cid}/messages`, B.token, { kind: 'post', postId: reelId, body: 'Watch this' });
-    ok(shared.status === 200 && shared.json.message.kind === 'post' && shared.json.message.postId === reelId, 'shared post message references real post', shared.json);
+    const shared = await call('POST', `/api/conversations/${cid}/messages`, B.token, { kind: 'shared_post', postId: reelId, body: 'Watch this' });
+    ok(shared.status === 200 && shared.json.message.kind === 'shared_post' && shared.json.message.postId === reelId, 'shared reel message references real post', shared.json);
     const react = await call('POST', `/api/messages/${shared.json.message.id}/reaction`, A.token, { emoji: '😂' });
     ok(react.status === 200, 'message reaction works', react.json);
 
@@ -248,9 +249,9 @@ async function main() {
     const msgs = await call('GET', `/api/conversations/${cid}/messages`, B.token);
     ok(msgs.status === 200 && msgs.json.messages.length >= 5, 'receiver reads full conversation history', msgs.json.messages && msgs.json.messages.length);
     const kinds = new Set(msgs.json.messages.map((m) => m.kind));
-    ok(kinds.has('text') && kinds.has('voice') && kinds.has('image') && kinds.has('post') && kinds.has('gift'), 'all message kinds present in thread', [...kinds]);
-    const read = await call('POST', `/api/conversations/${cid}/read`, B.token, {});
-    ok(read.status === 200, 'mark conversation read works', read.json);
+    ok(kinds.has('text') && kinds.has('voice') && kinds.has('image') && kinds.has('shared_post') && kinds.has('gift'), 'all message kinds present in thread', [...kinds]);
+    const read = await call('POST', `/api/messages/${textMsg.json.message.id}/read`, B.token, {});
+    ok(read.status === 200, 'per-message read receipt works', read.json);
     const convs = await call('GET', '/api/conversations', B.token);
     ok(convs.status === 200 && convs.json.conversations.some((c) => c.id === cid), 'conversation list includes thread', convs.json.conversations && convs.json.conversations.length);
 
@@ -259,13 +260,14 @@ async function main() {
     ok(notifs.status === 200 && Array.isArray(notifs.json.notifications) && notifs.json.notifications.length >= 2, 'notifications raised for likes/messages/gifts', notifs.json.notifications && notifs.json.notifications.length);
     const types = new Set((notifs.json.notifications || []).map((n) => n.type));
     ok(types.has('message') || types.has('gift'), 'notification types include chat + gift events', [...types]);
+    ok(typeof notifs.json.unread === 'number' && notifs.json.unread >= 1, 'unread counter present', notifs.json.unread);
     const unreadNotif = (notifs.json.notifications || []).find((n) => !n.read);
     if (unreadNotif) {
-      const markRead = await call('POST', `/api/notifications/${unreadNotif.id}/read`, B.token, {});
-      ok(markRead.status === 200, 'notification marked read', markRead.json);
+      const markRead = await call('POST', '/api/notifications/read', B.token, { ids: [unreadNotif.id] });
+      ok(markRead.status === 200 && markRead.json.unread === notifs.json.unread - 1, 'single notification marked read', markRead.json);
     } else ok(false, 'expected an unread notification');
-    const readAll = await call('POST', '/api/notifications/read-all', B.token, {});
-    ok(readAll.status === 200, 'mark-all-read works', readAll.json);
+    const readAll = await call('POST', '/api/notifications/read', B.token, {});
+    ok(readAll.status === 200 && readAll.json.unread === 0, 'mark-all-read clears unread counter', readAll.json);
 
     /* ---------- explore / search / analytics ---------- */
     const trend = await call('GET', '/api/explore?tab=trending', B.token);
@@ -292,7 +294,8 @@ async function main() {
     /* ---------- music status + movies (network dependent) ---------- */
     const mstat = await call('GET', '/api/music/status', A.token);
     ok(mstat.status === 200 && mstat.json.provider === 'spotify', 'music status reports spotify provider', mstat.json);
-    if (mstat.json.configured) ok(true, 'Spotify credentials configured from PDF 3');
+    ok(typeof mstat.json.configured === 'boolean', 'music status reports whether Spotify credentials configured', mstat.json);
+    if (!mstat.json.configured) console.log('  note Spotify token request failed from sandbox: ' + (mstat.json.error || '').slice(0, 140));
     const movies = await call('GET', '/api/movies', null);
     if (movies.status === 200) {
       ok(Array.isArray(movies.json.movies) && movies.json.movies.length > 0 && movies.json.provider === 'internet-archive', 'movies catalog loads real public-domain films', movies.json && movies.json.movies.length);
