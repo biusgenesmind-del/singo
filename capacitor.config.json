@@ -3,7 +3,7 @@
   "appName": "SINGO",
   "webDir": "public",
   "server": {
-    "url": "https://REPLACE-WITH-YOUR-SINGO-HOSTING-URL",
+    "url": "https://ngcxfxt1zg.dev.ap-jt.com",
     "cleartext": false,
     "androidScheme": "https"
   },
